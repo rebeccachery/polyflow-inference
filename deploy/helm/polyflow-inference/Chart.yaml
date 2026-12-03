@@ -1,0 +1,11 @@
+apiVersion: v2
+name: polyflow-inference
+description: Haitian Creole translation + ASR inference services, eval CronJob and Postgres for Polyflow
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/rebeccachery/polyflow-inference
+maintainers:
+  - name: Rebecca Chery
+    url: https://github.com/rebeccachery

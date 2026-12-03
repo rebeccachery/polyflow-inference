@@ -1,0 +1,62 @@
+{
+  "title": "Polyflow Inference",
+  "uid": "polyflow-inference",
+  "schemaVersion": 39,
+  "time": { "from": "now-1h", "to": "now" },
+  "refresh": "15s",
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "type": "query",
+        "datasource": { "type": "prometheus" },
+        "query": "label_values(pf_requests_total, service)",
+        "includeAll": true,
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries", "title": "Requests / sec by track",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (service, pod) (rate(pf_requests_total{service=~\"$service\"}[1m]))" }]
+    },
+    {
+      "type": "timeseries", "title": "Latency p50 / p95",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "legendFormat": "p50 {{service}}", "expr": "histogram_quantile(0.5, sum by (le, service) (rate(pf_request_duration_seconds_bucket{service=~\"$service\"}[5m])))" },
+        { "legendFormat": "p95 {{service}}", "expr": "histogram_quantile(0.95, sum by (le, service) (rate(pf_request_duration_seconds_bucket{service=~\"$service\"}[5m])))" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "Error rate (5xx)",
+      "gridPos": { "x": 0, "y": 8, "w": 8, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [{ "expr": "sum by (service) (rate(pf_requests_total{status=~\"5..\",service=~\"$service\"}[5m])) / sum by (service) (rate(pf_requests_total{service=~\"$service\"}[5m]))" }]
+    },
+    {
+      "type": "timeseries", "title": "Ready replicas",
+      "gridPos": { "x": 8, "y": 8, "w": 8, "h": 8 },
+      "targets": [{ "expr": "sum by (deployment) (kube_deployment_status_replicas_ready{namespace=\"polyflow\"})" }]
+    },
+    {
+      "type": "timeseries", "title": "CPU vs request (per pod)",
+      "gridPos": { "x": 16, "y": 8, "w": 8, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [{ "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"polyflow\",container!=\"\"}[2m])) / sum by (pod) (kube_pod_container_resource_requests{namespace=\"polyflow\",resource=\"cpu\"})" }]
+    },
+    {
+      "type": "timeseries", "title": "ASR real-time factor p95",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(pf_asr_real_time_factor_bucket[5m])))" }]
+    },
+    {
+      "type": "timeseries", "title": "In-flight requests",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (service) (pf_requests_in_flight{service=~\"$service\"})" }]
+    }
+  ]
+}

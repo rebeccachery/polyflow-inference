@@ -1,0 +1,22 @@
+# kubeadm cluster: real models from the NFS-backed PVC, HTTPS listener, HA postgres.
+gateway:
+  parentRef:
+    sectionName: https
+  hostnames:
+    - api.polyflow.example    # TODO: your domain
+
+eval:
+  minChrf: 0                  # TODO: set to (baseline - 2) after first real run
+
+postgres:
+  instances: 2
+  storage: { size: 10Gi }
+
+# Example canary rollout (uncomment, bump, sync, watch Grafana + eval):
+# services:
+#   translate:
+#     canary:
+#       enabled: true
+#       imageTag: "0.2.0"
+#       weight: 10
+#       env: { MODEL_VERSION: nllb-600m-int8-v2 }

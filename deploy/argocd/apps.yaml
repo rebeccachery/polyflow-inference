@@ -1,0 +1,43 @@
+# kubectl apply -n argocd -f deploy/argocd/apps.yaml
+# Git is the source of truth: bump values, push, Argo CD syncs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: polyflow-platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/rebeccachery/polyflow-inference
+    targetRevision: main
+    path: deploy/platform/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: polyflow-inference
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/rebeccachery/polyflow-inference
+    targetRevision: main
+    path: deploy/helm/polyflow-inference
+    helm:
+      releaseName: polyflow
+      valueFiles: [values-prod.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: polyflow
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [ServerSideApply=true]
+  ignoreDifferences:
+    # HPA owns replicas
+    - group: apps
+      kind: Deployment
+      jsonPointers: [/spec/replicas]

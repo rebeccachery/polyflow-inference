@@ -1,0 +1,21 @@
+# Fast local loop: stub model backends, no weights needed.
+services:
+  translate:
+    build: { context: ., dockerfile: services/translate/Dockerfile }
+    environment: { MODEL_BACKEND: stub, MODEL_VERSION: stub-v0 }
+    ports: ["8001:8000"]
+  asr:
+    build: { context: ., dockerfile: services/asr/Dockerfile }
+    environment: { MODEL_BACKEND: stub, MODEL_VERSION: stub-v0 }
+    ports: ["8002:8000"]
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: polyflow, POSTGRES_PASSWORD: polyflow, POSTGRES_DB: polyflow }
+    ports: ["5432:5432"]
+  eval:
+    build: { context: ., dockerfile: services/eval/Dockerfile }
+    profiles: ["eval"]   # run with: docker compose run --rm eval
+    environment:
+      TARGET_URL: http://translate:8000
+      DATABASE_URL: postgresql://polyflow:polyflow@postgres:5432/polyflow
+    depends_on: [translate, postgres]

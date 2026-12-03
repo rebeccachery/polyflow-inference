@@ -1,0 +1,62 @@
+# Least-privilege roles for humans. Bind to users/groups from client certs:
+#   openssl req -new -key oncall.key -subj "/CN=rebecca/O=polyflow:oncall" -out oncall.csr
+#   -> CertificateSigningRequest -> kubectl certificate approve  (CKA classic)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: polyflow-viewer
+  namespace: polyflow
+rules:
+  - apiGroups: ["", "apps", "batch", "autoscaling", "policy", "gateway.networking.k8s.io"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: polyflow-deployer
+  namespace: polyflow
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "watch", "patch", "update"]   # rollout restart / undo / scale
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]   # trigger eval runs
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log", "pods/portforward"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-deployer
+  namespace: polyflow
+subjects:
+  - kind: Group
+    name: polyflow:oncall
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: polyflow-deployer
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-viewer
+  namespace: polyflow
+subjects:
+  - kind: Group
+    name: polyflow:oncall
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: polyflow-viewer
+  apiGroup: rbac.authorization.k8s.io

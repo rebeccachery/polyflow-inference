@@ -1,0 +1,50 @@
+{{- if .Values.eval.enabled }}
+{{- $target := index .Values.services .Values.eval.target }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "pf.name" . }}-eval
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+    app.kubernetes.io/component: eval
+spec:
+  schedule: {{ .Values.eval.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            {{- include "pf.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: eval
+            polyflow.dev/role: eval-client
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "pf.name" . }}
+          automountServiceAccountToken: false
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: eval
+              image: {{ include "pf.image" (dict "root" . "image" .Values.eval.image "tag" .Values.global.imageTag) | quote }}
+              env:
+                - name: TARGET_URL
+                  value: {{ printf "http://%s-%s:%v" (include "pf.name" .) .Values.eval.target $target.port | quote }}
+                - name: MIN_CHRF
+                  value: {{ .Values.eval.minChrf | quote }}
+                {{- if .Values.postgres.enabled }}
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "pf.name" . }}-pg-app   # created by CloudNativePG
+                      key: uri
+                {{- end }}
+              resources:
+                {{- toYaml .Values.eval.resources | nindent 16 }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+{{- end }}

@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target: { kind: ResourceQuota, name: polyflow-quota }
+    patch: |-
+      - op: replace
+        path: /spec/hard
+        value:
+          requests.cpu: "4"
+          requests.memory: 8Gi
+          limits.cpu: "8"
+          limits.memory: 12Gi
+          persistentvolumeclaims: "5"
+          pods: "20"

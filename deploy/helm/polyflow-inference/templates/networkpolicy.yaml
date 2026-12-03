@@ -1,0 +1,103 @@
+{{- if .Values.networkPolicy.enabled }}
+# Namespace default-deny lives in deploy/platform. These policies open only what's needed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "pf.name" . }}-model-servers
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "pf.selectorLabels" . | nindent 6 }}
+      polyflow.dev/role: model-server
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.gatewayNamespace }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+        - podSelector:
+            matchLabels:
+              polyflow.dev/role: eval-client
+      ports:
+        - { protocol: TCP, port: 8000 }
+  egress:
+    # Models are local on the PVC: model servers only need DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "pf.name" . }}-eval
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      polyflow.dev/role: eval-client
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              polyflow.dev/role: model-server
+      ports: [{ protocol: TCP, port: 8000 }]
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "pf.name" . }}-pg
+      ports: [{ protocol: TCP, port: 5432 }]
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "pf.name" . }}-postgres
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ include "pf.name" . }}-pg
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              polyflow.dev/role: eval-client
+      ports: [{ protocol: TCP, port: 5432 }]
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "pf.name" . }}-pg   # replication
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system        # operator status checks
+      ports: [{ protocol: TCP, port: 8000 }]
+{{- end }}

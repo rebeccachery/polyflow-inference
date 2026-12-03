@@ -1,0 +1,58 @@
+{{- if .Values.models.pvc.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "pf.name" . }}-models
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep    # don't delete multi-GB weights on uninstall
+spec:
+  accessModes: [{{ .Values.models.pvc.accessMode }}]
+  {{- with .Values.models.pvc.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.models.pvc.size }}
+{{- if .Values.models.fetchJob.enabled }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # Regular Job (not a Helm hook) so the PVC exists first. Model pods block in a
+  # wait-for-models initContainer until weights land. Idempotent, so re-runs are cheap.
+  name: {{ include "pf.name" . }}-model-fetch-{{ .Release.Revision }}
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+    app.kubernetes.io/component: model-fetch
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: model-fetch
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: fetch
+          image: {{ include "pf.image" (dict "root" . "image" .Values.models.fetchJob.image "tag" .Values.global.imageTag) | quote }}
+          args: ["--root", "/models"]
+          resources:
+            {{- toYaml .Values.models.fetchJob.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: models, mountPath: /models }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ include "pf.name" . }}-models
+        - name: tmp
+          emptyDir: { sizeLimit: 8Gi }
+{{- end }}
+{{- end }}

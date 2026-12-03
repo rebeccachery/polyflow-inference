@@ -1,0 +1,37 @@
+{{- if .Values.gateway.enabled }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "pf.name" . }}
+  labels:
+    {{- include "pf.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.parentRef.name }}
+      namespace: {{ .Values.gateway.parentRef.namespace }}
+      sectionName: {{ .Values.gateway.parentRef.sectionName }}
+  {{- with .Values.gateway.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $name, $svc := .Values.services }}
+    {{- if $svc.enabled }}
+    {{- $base := printf "%s-%s" (include "pf.name" $) $name }}
+    {{- $canary := and $svc.canary $svc.canary.enabled }}
+    - matches:
+        - path: { type: PathPrefix, value: {{ $svc.route.pathPrefix }} }
+      backendRefs:
+        - name: {{ $base }}
+          port: {{ $svc.port }}
+          weight: {{ if $canary }}{{ sub 100 (int $svc.canary.weight) }}{{ else }}100{{ end }}
+        {{- if $canary }}
+        - name: {{ $base }}-canary
+          port: {{ $svc.port }}
+          weight: {{ $svc.canary.weight }}
+        {{- end }}
+      timeouts:
+        request: 60s
+    {{- end }}
+    {{- end }}
+{{- end }}

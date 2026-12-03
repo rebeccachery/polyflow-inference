@@ -1,0 +1,11 @@
+polyflow-inference {{ .Chart.Version }} deployed to namespace {{ .Release.Namespace }}.
+
+Check rollout:
+  kubectl -n {{ .Release.Namespace }} get deploy,hpa,pdb,httproute -l app.kubernetes.io/instance={{ .Release.Name }}
+
+Smoke test through the gateway (from your laptop):
+  kubectl -n envoy-gateway-system port-forward svc/$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name={{ .Values.gateway.parentRef.name }} -o name | head -1 | cut -d/ -f2) 8080:80
+  curl -s localhost:8080/v1/translate -H 'content-type: application/json' -d '{"text":"Good morning"}'
+
+Run eval now:
+  kubectl -n {{ .Release.Namespace }} create job eval-manual-$(date +%s) --from=cronjob/{{ include "pf.name" . }}-eval

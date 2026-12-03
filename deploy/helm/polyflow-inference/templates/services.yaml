@@ -1,0 +1,26 @@
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $tracks := include "pf.tracks" (dict "svc" $svc "root" $) | fromYamlArray }}
+{{- range $t := $tracks }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-%s%s" (include "pf.name" $) $name $t.suffix }}
+  labels:
+    {{- include "pf.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+    polyflow.dev/track: {{ $t.track }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "pf.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+    polyflow.dev/track: {{ $t.track }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+{{- end }}
+{{- end }}
+{{- end }}

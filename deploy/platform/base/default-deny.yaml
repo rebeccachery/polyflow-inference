@@ -1,0 +1,59 @@
+# Everything in the namespace is denied until a NetworkPolicy opens it.
+# The app chart ships the allow rules (templates/networkpolicy.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: polyflow
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Allow every pod to resolve DNS (otherwise default-deny breaks everything confusingly).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: polyflow
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# Model-fetch Job needs HTTPS egress to the Hugging Face Hub.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-model-fetch-egress
+  namespace: polyflow
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: model-fetch
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ protocol: TCP, port: 443 }]
+---
+# CloudNativePG instances talk to the API server; allow egress for the PG pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cnpg-egress
+  namespace: polyflow
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: cnpg.io/cluster, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    - {}

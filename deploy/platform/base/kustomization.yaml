@@ -1,0 +1,14 @@
+# Cluster-owned guardrails, kept separate from the app chart:
+# whoever operates the cluster owns these; the app team owns the Helm values.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - quota.yaml
+  - default-deny.yaml
+  - gateway.yaml
+  - rbac.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: polyflow-platform
+    includeSelectors: false

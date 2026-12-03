@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  # Add an HTTPS listener. Create the cert secret first, e.g. with cert-manager or:
+  #   kubectl -n polyflow-gateway create secret tls polyflow-tls --cert=tls.crt --key=tls.key
+  - target: { kind: Gateway, name: polyflow-gateway }
+    patch: |-
+      - op: add
+        path: /spec/listeners/-
+        value:
+          name: https
+          protocol: HTTPS
+          port: 443
+          hostname: api.polyflow.example
+          tls:
+            mode: Terminate
+            certificateRefs:
+              - kind: Secret
+                name: polyflow-tls
+          allowedRoutes:
+            namespaces:
+              from: Selector
+              selector:
+                matchLabels:
+                  kubernetes.io/metadata.name: polyflow

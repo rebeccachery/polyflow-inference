@@ -1,0 +1,85 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [translate, asr, eval]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e libs/pfcommon -r requirements-dev.txt -r services/${{ matrix.service }}/requirements.txt
+      - run: ruff check .
+      - run: python -m pytest -q
+        working-directory: services/${{ matrix.service }}
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: helm lint
+        run: |
+          helm lint deploy/helm/polyflow-inference -f deploy/helm/polyflow-inference/values-dev.yaml
+          helm lint deploy/helm/polyflow-inference -f deploy/helm/polyflow-inference/values-prod.yaml
+      - name: render
+        run: |
+          mkdir -p out
+          helm template polyflow deploy/helm/polyflow-inference -n polyflow -f deploy/helm/polyflow-inference/values-dev.yaml > out/dev.yaml
+          helm template polyflow deploy/helm/polyflow-inference -n polyflow -f deploy/helm/polyflow-inference/values-prod.yaml \
+            --set services.translate.canary.enabled=true --set services.translate.canary.imageTag=0.2.0 > out/prod-canary.yaml
+          kubectl kustomize deploy/platform/overlays/dev > out/platform-dev.yaml
+          kubectl kustomize deploy/platform/overlays/prod > out/platform-prod.yaml
+      - name: kubeconform (k8s 1.35 + CRD catalog)
+        run: |
+          docker run --rm -v "$PWD/out:/out" ghcr.io/yannh/kubeconform:latest \
+            -strict -summary -ignore-missing-schemas -kubernetes-version 1.35.0 \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /out
+
+  images:
+    needs: [test, manifests]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: translate, dockerfile: services/translate/Dockerfile, with_model: "true" }
+          - { name: asr, dockerfile: services/asr/Dockerfile, with_model: "true" }
+          - { name: eval, dockerfile: services/eval/Dockerfile, with_model: "false" }
+          - { name: model-fetch, dockerfile: tools/model-fetch/Dockerfile, with_model: "false" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/polyflow-${{ matrix.name }}
+          tags: |
+            type=sha,prefix=
+            type=semver,pattern={{version}}
+            type=raw,value=main,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          build-args: WITH_MODEL=${{ matrix.with_model }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

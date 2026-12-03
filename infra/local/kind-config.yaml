@@ -1,0 +1,14 @@
+# Local practice cluster: 1 control plane + 2 workers, Kubernetes v1.35 to match the CKA.
+# Pick the node image tag from the kind release notes for your kind version.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: polyflow
+nodes:
+  - role: control-plane
+    # image: kindest/node:v1.35.x
+  - role: worker
+  - role: worker
+networking:
+  # kind's default CNI (kindnet) does NOT enforce NetworkPolicy.
+  # To practice policies locally, disable it and install Cilium (see 30-addons.sh).
+  disableDefaultCNI: false

@@ -1,0 +1,137 @@
+# Defaults are production-shaped; values-dev.yaml shrinks them for kind / small clusters.
+global:
+  imageRegistry: ghcr.io/rebeccachery
+  imageTag: "0.1.0"
+  imagePullPolicy: IfNotPresent
+
+# Each entry renders: Deployment, Service, (HPA), (PDB), HTTPRoute rule, NetworkPolicy.
+# Set canary.enabled to add a second Deployment/Service and split traffic by weight.
+services:
+  translate:
+    enabled: true
+    image: polyflow-translate
+    port: 8000
+    replicas: 2
+    env:
+      MODEL_BACKEND: ct2
+      MODEL_PATH: /models/nllb-200-distilled-600M-ct2
+      MODEL_VERSION: nllb-600m-int8-v1
+      INFERENCE_THREADS: "2"
+    resources:
+      requests: { cpu: "1", memory: 2Gi }
+      limits: { cpu: "2", memory: 3Gi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      minAvailable: 1
+    route:
+      pathPrefix: /v1/translate
+    mountModels: true
+    nodeSelector: {}
+    tolerations: []
+    canary:
+      enabled: false
+      imageTag: ""          # defaults to global.imageTag
+      replicas: 1
+      weight: 10            # percent of traffic sent to canary
+      env: {}               # overrides merged over service env (e.g. a new MODEL_VERSION)
+
+  asr:
+    enabled: true
+    image: polyflow-asr
+    port: 8000
+    replicas: 2
+    env:
+      MODEL_BACKEND: faster-whisper
+      MODEL_PATH: /models/faster-whisper-small
+      MODEL_VERSION: whisper-small-int8-v1
+      INFERENCE_THREADS: "2"
+    resources:
+      requests: { cpu: "1", memory: 1500Mi }
+      limits: { cpu: "2", memory: 2500Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      minAvailable: 1
+    route:
+      pathPrefix: /v1/transcribe
+    mountModels: true
+    nodeSelector: {}
+    tolerations: []
+    canary:
+      enabled: false
+      imageTag: ""
+      replicas: 1
+      weight: 10
+      env: {}
+
+# Shared, read-only model weights. RWX so pods on any node can mount it.
+models:
+  pvc:
+    enabled: true
+    size: 10Gi
+    storageClassName: nfs-client
+    accessMode: ReadWriteMany
+  fetchJob:
+    enabled: true
+    image: polyflow-model-fetch
+    resources:
+      requests: { cpu: "1", memory: 4Gi }
+      limits: { cpu: "2", memory: 6Gi }
+
+# Gateway API. The Gateway itself lives in deploy/platform (cluster-owned).
+gateway:
+  enabled: true
+  parentRef:
+    name: polyflow-gateway
+    namespace: polyflow-gateway
+    sectionName: http
+  hostnames: []
+
+eval:
+  enabled: true
+  image: polyflow-eval
+  schedule: "17 */6 * * *"     # every 6h at :17
+  target: translate
+  minChrf: 0                   # raise once you have a real baseline
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+# CloudNativePG operator must be installed (infra/kubeadm/30-addons.sh).
+postgres:
+  enabled: true
+  instances: 2
+  storage:
+    size: 5Gi
+    storageClass: ""          # default StorageClass
+
+networkPolicy:
+  enabled: true
+  gatewayNamespace: polyflow-gateway
+  monitoringNamespace: monitoring
+
+metrics:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    labels:
+      release: kube-prometheus-stack   # must match Prometheus serviceMonitorSelector
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: ["ALL"] }
